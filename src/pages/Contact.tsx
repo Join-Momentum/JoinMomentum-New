@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -8,6 +8,7 @@ import { Mail, Clock, CheckCircle2, Loader2 } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ScrollProgress from "@/components/ScrollProgress";
+import AltchaField, { type AltchaHandle } from "@/components/forms/AltchaField";
 
 // ── Schema ────────────────────────────────────────────────────────────────────
 
@@ -22,6 +23,7 @@ const schema = z.object({
   region: z.string().optional(),
   areaOfInterest: z.string().optional(),
   message: z.string().min(10, "Please provide a message of at least 10 characters"),
+  _honeypot: z.string().optional(),
 });
 
 type FormValues = z.infer<typeof schema>;
@@ -115,13 +117,23 @@ const Contact = () => {
     resolver: zodResolver(schema),
   });
 
+  const altchaRef = useRef<AltchaHandle>(null);
+  const startedAt = useRef(Date.now());
+
   const onSubmit = async (data: FormValues) => {
     setSubmitState("loading");
     try {
+      const altcha = await altchaRef.current?.getPayload();
+      if (!altcha) {
+        console.error("[contact] ALTCHA verification did not complete");
+        setSubmitState("error");
+        return;
+      }
+
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, altcha, _startedAt: startedAt.current }),
       });
 
       // Read the response body so server-side failures (e.g. Resend rejecting an
@@ -139,6 +151,7 @@ const Contact = () => {
           res.status,
           payload?.error ?? "(no error body)"
         );
+        altchaRef.current?.reset();
         setSubmitState("error");
       }
     } catch (err) {
@@ -233,7 +246,7 @@ const Contact = () => {
                       className="absolute opacity-0 pointer-events-none h-0 w-0 overflow-hidden"
                       tabIndex={-1}
                     >
-                      <input type="text" name="_honeypot" autoComplete="off" tabIndex={-1} />
+                      <input type="text" autoComplete="off" tabIndex={-1} {...register("_honeypot")} />
                     </div>
 
                     {/* Name + Organisation */}
@@ -344,6 +357,9 @@ const Contact = () => {
                       />
                       <FieldError id="err-message" message={errors.message?.message} />
                     </div>
+
+                    {/* Bot check */}
+                    <AltchaField ref={altchaRef} />
 
                     {/* Validation hint — only after first submit attempt */}
                     <AnimatePresence>

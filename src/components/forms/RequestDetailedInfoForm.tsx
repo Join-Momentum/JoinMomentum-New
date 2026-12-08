@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { motion, AnimatePresence } from "framer-motion";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
+import AltchaField, { type AltchaHandle } from "./AltchaField";
 
 // ─── Schema ──────────────────────────────────────────────────────────────────
 
@@ -33,6 +34,7 @@ const schema = z
     consent: z
       .boolean()
       .refine((v) => v === true, "You must confirm consent to submit this form"),
+    _honeypot: z.string().optional(),
   })
   .superRefine((data, ctx) => {
     if (
@@ -131,20 +133,32 @@ const RequestDetailedInfoForm = ({
   const requestType = watch("requestType");
   const phoneRequired = requestType === "ask_to_be_contacted";
 
+  const altchaRef = useRef<AltchaHandle>(null);
+  const startedAt = useRef(Date.now());
+
   const onSubmit = async (data: FormValues) => {
     setSubmitState("loading");
     try {
+      const altcha = await altchaRef.current?.getPayload();
+      if (!altcha) {
+        setSubmitState("error");
+        return;
+      }
+
       const res = await fetch("/api/marketplace-enquiry", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...data,
           listing: listingSlug,
+          altcha,
+          _startedAt: startedAt.current,
         }),
       });
       if (res.ok) {
         setSubmitState("success");
       } else {
+        altchaRef.current?.reset();
         setSubmitState("error");
       }
     } catch {
@@ -180,7 +194,7 @@ const RequestDetailedInfoForm = ({
         className="absolute opacity-0 pointer-events-none h-0 w-0 overflow-hidden"
         tabIndex={-1}
       >
-        <input type="text" name="_honeypot" autoComplete="off" tabIndex={-1} />
+        <input type="text" autoComplete="off" tabIndex={-1} {...register("_honeypot")} />
       </div>
 
       <div className="space-y-8">
@@ -458,6 +472,9 @@ const RequestDetailedInfoForm = ({
           </label>
           <FieldError id="err-consent" message={errors.consent?.message} />
         </div>
+
+        {/* Bot check */}
+        <AltchaField ref={altchaRef} />
 
         {/* Submit */}
         <div className="pt-2">
